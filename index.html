@@ -67,7 +67,17 @@ I18N_PAIRS.push(
  {en:'No interpolation to 5k, no guaranteed execution, no exact net. Firm quotes require a real size-specific request in Variational, which this read-only app does not perform.',fr:'Aucune interpolation à 5 000 $, aucune exécution garantie ni net exact. Les cotations fermes nécessitent une demande adaptée au nominal sur Variational, impossible via cette application en lecture seule.'},
  {en:'A zero rate between settlements does not imply zero future funding. Gross 12h/24h values extrapolate a snapshot and are NOT Variational funding forecasts.',fr:'Un taux nul entre deux règlements ne signifie pas un funding futur nul. Les bruts 12h/24h extrapolent un instantané et ne sont PAS des prévisions Variational.'},
  {en:'Indicative RFQ only: no firm size-matched execution quote, and no executable net P&amp;L. The public quote may be stale.',fr:'RFQ uniquement indicatif : aucune cotation ferme au nominal demandé, aucun P&amp;L net exécutable. La cotation publique peut être périmée.'},
- {en:'This venue provides indicative RFQ data only; no firm quote available from this endpoint.',fr:'Cette plateforme fournit des données RFQ indicatives uniquement ; aucune cotation ferme disponible via cette API.'}
+ {en:'This venue provides indicative RFQ data only; no firm quote available from this endpoint.',fr:'Cette plateforme fournit des données RFQ indicatives uniquement ; aucune cotation ferme disponible via cette API.'},
+ {en:'Extended public RFQ book received (NOT a firm quote)',fr:'Carnet RFQ public Extended reçu (cotation NON ferme)'},
+ {en:'Public RFQ book bid / ask',fr:'Bid / ask du carnet RFQ public'},
+ {en:'Opposite indicative buy / sell price',fr:'Prix achat / vente indicatif de la jambe opposée'},
+ {en:'Extended RFQ proxy cost vs mark',fr:'Coût proxy Extended RFQ vs mark'},
+ {en:'Public book response age (NOT maker quote age)',fr:'Âge de la réponse du carnet public (PAS celui de la cotation du market maker)'},
+ {en:'Public book received (UTC)',fr:'Carnet public reçu (UTC)'},
+ {en:'Extended RFQ proxy spread (full bid/ask)',fr:'Spread proxy RFQ Extended (bid/ask)'},
+ {en:'Public book unavailable:',fr:'Carnet public indisponible :'},
+ {en:'Public RFQ book not usable:',fr:'Carnet RFQ public inutilisable :'},
+ {en:'The source does not supply quote-level validity or firm depth at the requested size. The response time only proves when our server received the data, not when each RFQ was created.',fr:'La source ne fournit ni validité des cotations individuelles ni profondeur ferme au nominal demandé. La date de collecte indique quand notre serveur a reçu les données, pas quand chaque RFQ a été créée.'}
 );
 const I18N_TO_EN=I18N_PAIRS.filter(p=>p.fr!==p.en).sort((a,b)=>b.fr.length-a.fr.length);
 const I18N_TO_FR=I18N_PAIRS.filter(p=>p.fr!==p.en).sort((a,b)=>b.en.length-a.en.length);
@@ -544,6 +554,33 @@ async function validateSelectedV6(){
     else msg+='<div class="note">Entropy L2 was unavailable. Combined indicative entry proxy cannot be calculated.</div>';
     msg+='<div class="warning">No interpolation to 5k, no guaranteed execution, no exact net. Firm quotes require a real size-specific request in Variational, which this read-only app does not perform.</div>';
    }else msg+='<div class="warning">RFQ indicative quote not usable: '+esc(q.reason)+(Number.isFinite(q.ageMs)?' ('+Math.round(q.ageMs/1000)+'s)':'')+'. Do not infer zero spread.</div>';
+  }else if(p.o.dex==='Extended'){
+   // V6.2: recover the public indicative RFQ book as V5.9 did. Never walk it as firm L2.
+   $('compute').disabled=true;
+   try{
+    const publicBook=await getVenueData('book',p);
+    const q=DNEngine.indicativeBookRFQ(publicBook,side,sz,p.o.mark,Date.now(),120000);
+    if(q.status==='indicative'){
+     indicativeRFQChecks.set(p.id,{at:Date.now(),size:sz,entropyAt:p.e.retrievedAt,otherAt:p.o.retrievedAt,proxyCost:q.proxyCost});
+     msg+=metric('Public RFQ book bid / ask',USD(q.bid)+' / '+USD(q.ask))+
+      metric('Opposite indicative buy / sell price',side.toUpperCase()+' · '+USD(q.price))+
+      metric('Extended RFQ proxy spread (full bid/ask)',q.spreadBps.toFixed(2)+' bps')+
+      metric('Extended RFQ proxy cost vs mark',USD(q.proxyCost))+
+      metric('Public book response age (NOT maker quote age)',Math.round(q.receiptAgeMs/1000)+'s')+
+      metric('Public book received (UTC)',new Date(q.receivedAt).toISOString());
+     // Optional Entropy L2 only: public RFQ remains strictly indicative.
+     try{
+      const bookE=await api({type:'l2Book',coin:p.e.coin});
+      const eSide=side==='buy'?'sell':'buy';
+      const a=DNEngine.walkBook(bookE?.levels?.[eSide==='buy'?1:0],eSide,sz,p.e.mark);
+      if(a)msg+=metric('Entropy '+eSide+' L2 VWAP',USD(a.vwap))+
+       metric('Combined entry proxy vs BOTH marks',USD(a.cost+q.proxyCost));
+      else msg+='<div class="note">Entropy L2 was unavailable. Combined indicative entry proxy cannot be calculated.</div>';
+     }catch(_e){msg+='<div class="note">Entropy L2 was unavailable. Combined indicative entry proxy cannot be calculated.</div>';}
+     msg+='<div class="warning">The source does not supply quote-level validity or firm depth at the requested size. The response time only proves when our server received the data, not when each RFQ was created.</div>';
+    }else msg+='<div class="warning">Public RFQ book not usable: '+esc(q.reason)+'. No proxy or net inferred.</div>';
+   }catch(e){msg+='<div class="warning">Public book unavailable: '+esc(e.message||String(e))+'. No proxy or net inferred.</div>';}
+   finally{$('compute').disabled=false;}
   }else msg+='<div class="note">This venue provides indicative RFQ data only; no firm quote available from this endpoint.</div>';
   $('result').innerHTML=msg;renderPairs();return;
  }

@@ -62,8 +62,27 @@
    proxyCost,spreadBps:10000*(tier.ask-tier.bid)/mark,
    reason:'Public RFQ tier is size-mismatched, indicative and not firm; no executable net P&L'};
  }
+ /** Extended public book is RFQ-indicative. Receipt age is NOT underlying maker-quote age. */
+ function indicativeBookRFQ(book,entrySide,notional,mark,now=Date.now(),maxReceiptAgeMs=120000){
+  if(!book||!['buy','sell'].includes(entrySide)||!finite(notional)||notional<=0||!finite(mark)||mark<=0)
+   return {status:'incomplete',reason:'Missing or invalid RFQ book inputs'};
+  const received=Number(book.collectedAt);
+  if(!finite(received)||received<=0)return {status:'incomplete',reason:'Book collection timestamp missing'};
+  const receiptAgeMs=now-received;
+  if(receiptAgeMs < -5000||receiptAgeMs > maxReceiptAgeMs)
+   return {status:'stale',reason:'RFQ public book response too old',receiptAgeMs};
+  const first=(x)=>Array.isArray(x)&&x.length?Number(x[0]?.px):NaN;
+  const bid=first(book.levels?.[0]),ask=first(book.levels?.[1]);
+  if(!finite(bid)||!finite(ask)||bid<=0||ask<=0||ask<bid)
+   return {status:'incomplete',reason:'Public RFQ book lacks valid bid and ask',receiptAgeMs};
+  const price=entrySide==='buy'?ask:bid;
+  const proxyCost=(entrySide==='buy'?price-mark:mark-price)*(notional/mark);
+  return {status:'indicative',bid,ask,price,side:entrySide,proxyCost,
+   spreadBps:10000*(ask-bid)/((bid+ask)/2),receiptAgeMs,receivedAt:received,
+   reason:'Public RFQ book is non-firm; quote-level age, size availability and execution are unknown'};
+ }
  function quoteKind(bookType,hasFirmSizeQuote=false){return bookType==='RFQ'&&!hasFirmSizeQuote?'indicative':bookType==='L2'?'l2_snapshot':'incomplete';}
- const api={funding,walkBook,evaluate,freshness,quoteKind,indicativeRFQ};
+ const api={funding,walkBook,evaluate,freshness,quoteKind,indicativeRFQ,indicativeBookRFQ};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.DNEngine=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
