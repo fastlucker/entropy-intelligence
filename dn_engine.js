@@ -40,8 +40,30 @@
   if(Math.abs(t1-t2)>maxSkewMs)return {valid:false,reason:'Unsynchronized entry snapshots'};
   return {valid:true,ageMs:Math.max(now-t1,now-t2),skewMs:Math.abs(t1-t2)};
  }
+ /** Public Variational v2 quote tiers are non-firm and NOT matched to requested size. */
+ function indicativeRFQ(quotes,entrySide,notional,mark,now=Date.now(),maxQuoteAgeMs=120000){
+  if(!quotes||!['buy','sell'].includes(entrySide)||!finite(notional)||notional<=0||!finite(mark)||mark<=0)
+   return {status:'incomplete',reason:'Missing or invalid RFQ inputs'};
+  const timestamp=Date.parse(quotes.updated_at||'');
+  if(!finite(timestamp))return {status:'incomplete',reason:'RFQ quote timestamp missing'};
+  const ageMs=now-timestamp;
+  if(ageMs< -5000||ageMs>maxQuoteAgeMs)return {status:'stale',reason:'RFQ quote expired',ageMs};
+  const tiers=[['size_1k',1000],['size_100k',100000],['size_1m',1000000]]
+   .map(([key,size])=>({key,size,bid:Number(quotes[key]?.bid),ask:Number(quotes[key]?.ask)}))
+   .filter(t=>finite(t.bid)&&finite(t.ask)&&t.bid>0&&t.ask>0&&t.ask>=t.bid);
+  if(!tiers.length)return {status:'incomplete',reason:'No valid two-sided public RFQ tier',ageMs};
+  // Closest by multiplicative size, not executable size; no interpolation and no firm quote.
+  const tier=tiers.sort((a,b)=>Math.abs(Math.log(notional/a.size))-Math.abs(Math.log(notional/b.size)))[0];
+  const price=entrySide==='buy'?tier.ask:tier.bid;
+  const baseQuantity=notional/mark;
+  const proxyCost=entrySide==='buy'?(price-mark)*baseQuantity:(mark-price)*baseQuantity;
+  return {status:'indicative',tier:tier.key,tierNotional:tier.size,requestedNotional:notional,
+   quoteTime:timestamp,ageMs,bid:tier.bid,ask:tier.ask,side:entrySide,price,
+   proxyCost,spreadBps:10000*(tier.ask-tier.bid)/mark,
+   reason:'Public RFQ tier is size-mismatched, indicative and not firm; no executable net P&L'};
+ }
  function quoteKind(bookType,hasFirmSizeQuote=false){return bookType==='RFQ'&&!hasFirmSizeQuote?'indicative':bookType==='L2'?'l2_snapshot':'incomplete';}
- const api={funding,walkBook,evaluate,freshness,quoteKind};
+ const api={funding,walkBook,evaluate,freshness,quoteKind,indicativeRFQ};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.DNEngine=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
