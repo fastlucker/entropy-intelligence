@@ -82,7 +82,26 @@
    reason:'Public RFQ book is non-firm; quote-level age, size availability and execution are unknown'};
  }
  function quoteKind(bookType,hasFirmSizeQuote=false){return bookType==='RFQ'&&!hasFirmSizeQuote?'indicative':bookType==='L2'?'l2_snapshot':'incomplete';}
- const api={funding,walkBook,evaluate,freshness,quoteKind,indicativeRFQ,indicativeBookRFQ};
+ const EXTENDED_RWA=new Set('AAPL MSFT NVDA META GOOGL GOOG AMZN TSLA INTC MU SNDK NBIS CRCL IONQ COIN MSTR PLTR AMD ORCL AVGO NFLX HOOD HOODX TSLA SKHX EWY DRAM SPY QQQ GLD SLV OAI'.split(' '));
+ const EXTENDED_CRYPTO=new Set('BTC ETH SOL HYPE XRP BNB DOGE ADA AVAX LINK LTC BCH UNI AAVE SUI TON DOT'.split(' '));
+ function extendedMarketClass(ticker,override='auto'){
+  if(override==='rwa'||override==='crypto')return {category:override,verified:false,classification:'user-forced'};
+  const t=String(ticker||'').replace(/^.*:/,'').replace(/-(USD|USDC|PERP)$/i,'').toUpperCase();
+  if(EXTENDED_RWA.has(t))return {category:'rwa',verified:false,classification:'ticker-heuristic'};
+  if(EXTENDED_CRYPTO.has(t))return {category:'crypto',verified:false,classification:'ticker-heuristic'};
+  return {category:'unknown',verified:false,classification:'unknown-fallback-crypto'};
+ }
+ function feeRateForPair({venue,ticker,extendedOverride='auto',rates={}}){
+  const pct=(v)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=5?v/100:null;
+  if(venue==='Extended'){
+   const market=extendedMarketClass(ticker,extendedOverride);
+   const n=market.category==='rwa'?rates.extendedRwa:rates.extendedCrypto;
+   return {rate:pct(n),category:market.category,classification:market.classification,accountVerified:false};
+  }
+  const field={HL:'hip3',Arcus:'arcus',Variational:'variational'}[venue]||'other';
+  return {rate:pct(rates[field]),category:'all',classification:'configured',accountVerified:false};
+ }
+ const api={funding,walkBook,evaluate,freshness,quoteKind,indicativeRFQ,indicativeBookRFQ,extendedMarketClass,feeRateForPair};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.DNEngine=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
