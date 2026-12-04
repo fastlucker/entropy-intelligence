@@ -34,6 +34,30 @@
   return {status:net24>=0?'entry_validated':'not_profitable',entryPriceCost,entryFees,exitFees,exitReserve,costs,net12,net24,
    reason:'Entry L2 snapshot; exit liquidity and basis change are unverified scenarios, not executable or guaranteed returns'};
  }
+ /** Scenario, NOT an executable price or statistically calibrated confidence.
+     Missing price impact can only be represented by an explicit ZERO-IMPACT
+     assumption, never by claiming that the observed impact is zero. */
+ function scenario({fundingData,entropyEntry=null,otherEntry=null,entropyFeeRate,otherFeeRate,exitSlippageRate,entryBasisSensitivityBps=50}){
+  const n=fundingData?.notional;
+  if(!finite(n)||n<=0||![entropyFeeRate,otherFeeRate,exitSlippageRate].every(finite)||
+     entropyFeeRate<0||otherFeeRate<0||exitSlippageRate<0||!finite(entryBasisSensitivityBps)||entryBasisSensitivityBps<0)
+   return {status:'unavailable',reason:'Missing or invalid notional, fee or reserve assumptions'};
+  const e=entropyEntry??{turnover:n,cost:0},o=otherEntry??{turnover:n,cost:0};
+  if(![e.turnover,e.cost,o.turnover,o.cost].every(finite)||e.turnover<=0||o.turnover<=0)
+   return {status:'unavailable',reason:'Invalid entry proxy'};
+  const entryCost=e.cost+o.cost;
+  const entryFees=e.turnover*entropyFeeRate+o.turnover*otherFeeRate;
+  const exitFees=n*(entropyFeeRate+otherFeeRate); // unchanged exit notional assumption
+  const exitReserve=2*n*exitSlippageRate;
+  const costs=entryCost+entryFees+exitFees+exitReserve;
+  const g12=funding({...fundingData,hours:12}),g24=funding({...fundingData,hours:24});
+  if(!g12||!g24)return {status:'unavailable',reason:'Funding snapshot not usable'};
+  const basisSensitivity=n*entryBasisSensitivityBps/10000;
+  return {status:'scenario_only',entryCost,entryFees,exitFees,exitReserve,costs,
+   net12:g12.gross-costs,net24:g24.gross-costs,gross12:g12.gross,gross24:g24.gross,
+   basisSensitivity,entropyProxy:entropyEntry===null,otherProxy:otherEntry===null,
+   reason:'Assumed zero future basis change, constant funding projection, and configurable exit reserve; no guaranteed executable prices'};
+ }
  function freshness(t1,t2,now=Date.now(),maxAgeMs=120000,maxSkewMs=30000){
   if(![t1,t2,now].every(finite))return {valid:false,reason:'Missing observation timestamp'};
   if(now-t1>maxAgeMs||now-t2>maxAgeMs||t1>now+5000||t2>now+5000)return {valid:false,reason:'Stale or future-dated observation'};
@@ -101,7 +125,7 @@
   const field={HL:'hip3',Arcus:'arcus',Variational:'variational'}[venue]||'other';
   return {rate:pct(rates[field]),category:'all',classification:'configured',accountVerified:false};
  }
- const api={funding,walkBook,evaluate,freshness,quoteKind,indicativeRFQ,indicativeBookRFQ,extendedMarketClass,feeRateForPair};
+ const api={funding,walkBook,evaluate,scenario,freshness,quoteKind,indicativeRFQ,indicativeBookRFQ,extendedMarketClass,feeRateForPair};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  root.DNEngine=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
