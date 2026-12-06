@@ -3,7 +3,7 @@ name: Collect DN funding snapshots
 
 on:
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: '13,43 * * * *'
   workflow_dispatch:
 
 permissions:
